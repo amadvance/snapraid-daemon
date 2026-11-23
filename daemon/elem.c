@@ -820,7 +820,8 @@ static int health_device_pointer_list(tommy_list* list, char* reason, size_t rea
 
 static int health_split_list(const char* disk, tommy_list* list, char* reason, size_t reason_size)
 {
-	char msg[HEALTH_REASON_MAX + KEYWORD_MAX];
+	/* room for the path and both UUIDs, the reason is anyway truncated to reason_size */
+	char msg[HEALTH_REASON_MAX + PATH_MAX + 2 * UUID_MAX];
 	int health = HEALTH_PASSED;
 
 	for (tommy_node* i = tommy_list_head(list); i; i = i->next) {
@@ -832,7 +833,7 @@ static int health_split_list(const char* disk, tommy_list* list, char* reason, s
 		 * Accept an empty UUID in case probe is disabled and it's just not retrieved.
 		 */
 		if (split->content_uuid[0] != 0 && split->uuid[0] != 0 && strcmp(split->uuid, split->content_uuid) != 0) {
-			snprintf(msg, sizeof(msg), "Disk %s has split %d with UUID changed from %s to %s", disk, split->index, split->content_uuid, split->uuid);
+			snprintf(msg, sizeof(msg), "Disk %s has a different filesystem at '%s' than at the last sync. If the disk is not mounted, this path is now on the filesystem underneath it, such as the system disk. If the disk was replaced, this warning remains until the next manual sync. Filesystem UUID is %s, was %s.", disk, split->path, split->uuid, split->content_uuid);
 			health = health_worse(health, HEALTH_DEGRADED, reason, reason_size, msg);
 		}
 	}

@@ -723,6 +723,23 @@ const renderDiskCard = (disk, type, pulseAt) => {
     const usedSpace = totalSpace - freeSpace;
     const percentUsed = totalSpace > 0 ? (usedSpace / totalSpace * 100) : 0;
 
+    /*
+     * Same rule as the daemon DEGRADED check: the filesystem at the configured path differs from the
+     * one recorded at the last sync. Extra disks are skipped because their stored UUID may belong to a previous role.
+     * The devices shown are the ones currently at the path, that may not be the original array disk.
+     * The possible causes are explained by the health reason in the banner, so the card keeps only this fact.
+     */
+    const changedPaths = type === 'extra' ? [] : disk.splits.filter(s => s.uuid && s.stored_uuid && s.uuid !== s.stored_uuid).map(s => s.path);
+    const changedHtml = changedPaths.length === 0 ? '' : `
+            <div class="health-banner degraded">
+                <div class="health-banner-title">Filesystem changed since last sync</div>
+                <div class="text-sm">
+                    ${changedPaths.map(p => `<div class="font-mono">${escHtml(p)}</div>`).join('')}
+                    Any device shown below is the one currently at this path, not necessarily the disk used at the last sync.
+                </div>
+            </div>
+    `;
+
     const devicesHtml = disk.devices.map(dev => {
         const smartIssues = [];
         if (disk.transient_error_io > 0)
@@ -854,6 +871,8 @@ const renderDiskCard = (disk, type, pulseAt) => {
                 <h4 class="font-bold text-lg">${escHtml(disk.name)}</h4>
                 ${healthBadge(disk.health)}
             </div>
+
+            ${changedHtml}
 
             <div class="mb-1 flex justify-between text-xs">
                 <span class="text-muted">Storage Usage</span>

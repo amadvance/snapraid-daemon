@@ -7,6 +7,10 @@ SnapRAID-Daemon HISTORY
    and artificial gaps when the history spans fewer than 30 days.
  * Fix automatic spindown repeatedly selecting non-rotational devices,
    like SSDs and NVMe drives, which are never spun down and stay active.
+ * Clarify in the WebUI disk cards and in the health reason when the
+   filesystem at a disk path changed since the last sync, as when the
+   disk is not mounted and the path falls on the filesystem underneath,
+   or when the disk was replaced.
 
 2.2 2026/11
 ===========

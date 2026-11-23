@@ -203,7 +203,7 @@ struct smart_attr {
 	int flags; /**< SMART_ATTR_* flags */
 };
 
-#define HEALTH_REASON_MAX 256
+#define HEALTH_REASON_MAX 512
 
 /**
  * Device info entry.
