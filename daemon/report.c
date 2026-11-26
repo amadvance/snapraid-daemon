@@ -497,6 +497,122 @@ static void print_task_narrow(ss_t* ss, const char* task_name, struct snapraid_t
 	}
 }
 
+/**
+ * Error message of a task without a section of its own in the report.
+ */
+struct other_error {
+	tommy_node node; /**< Node in the list, in order of first appearance. */
+	tommy_hashtable_node hash_node; /**< Node in the hashtable, used to merge identical messages. */
+	struct snapraid_message* message; /**< First occurrence of the message. */
+	sl_t cmd_list; /**< Names of the commands that emitted it, in order of first appearance. */
+};
+
+#define OTHER_ERROR_HASH_SIZE 1024
+
+static int other_error_compare(const void* arg, const void* obj)
+{
+	const struct snapraid_message* message = arg;
+	const struct other_error* other = obj;
+
+	if (message->type != other->message->type)
+		return 1;
+
+	return strcmp(message->msg, other->message->msg);
+}
+
+/**
+ * Print the error messages of the tasks of the report group without a
+ * section of their own, like up, probe and down.
+ *
+ * These tasks contribute to the report level, so their errors must be shown,
+ * otherwise a WARNING notification could be sent without any visible reason.
+ * Identical messages are merged, as the same configuration warning is
+ * emitted by each device command of a maintenance.
+ */
+static void print_other_errors(ss_t* ss, int wide, tommy_node* group_first)
+{
+	tommy_list list;
+	tommy_hashtable hash;
+	tommy_node* i;
+
+	tommy_list_init(&list);
+	tommy_hashtable_init(&hash, OTHER_ERROR_HASH_SIZE);
+
+	/* scan the group forward to keep the chronological order */
+	for (i = group_first; i != 0; i = i->next) {
+		struct snapraid_task* task = i->data;
+
+		/* skip the tasks printed in their own section, as a group has at most one of each of them */
+		if (task->cmd == CMD_START || task->cmd == CMD_FIX || task->cmd == CMD_SYNC || task->cmd == CMD_SCRUB || task->cmd == CMD_REPORT)
+			continue;
+
+		for (tommy_node* j = tommy_list_head(&task->message_list); j; j = j->next) {
+			struct snapraid_message* message = j->data;
+
+			if (message->level != MESSAGE_LEVEL_FATAL && message->level != MESSAGE_LEVEL_ERROR)
+				continue;
+
+			tommy_hash_t message_hash = tommy_strhash_u32(message->type, message->msg);
+			struct other_error* other = tommy_hashtable_search(&hash, other_error_compare, message, message_hash);
+			if (!other) {
+				other = malloc_nofail(sizeof(struct other_error));
+				other->message = message;
+				sl_init(&other->cmd_list);
+				tommy_list_insert_tail(&list, &other->node, other);
+				tommy_hashtable_insert(&hash, &other->hash_node, other, message_hash);
+			}
+
+			/* add the command, if not already present */
+			const char* name = command_name(task->cmd);
+			tommy_node* k = tommy_list_head(&other->cmd_list);
+			while (k != 0) {
+				sn_t* sn = k->data;
+				if (strcmp(sn->str, name) == 0)
+					break;
+				k = k->next;
+			}
+			if (k == 0)
+				sl_insert_str(&other->cmd_list, name);
+		}
+	}
+
+	tommy_hashtable_done(&hash);
+
+	if (tommy_list_empty(&list))
+		return;
+
+	if (wide) {
+		print_line_separator(ss);
+		ss_prints(ss, "OTHER ERRORS:\n\n");
+	} else {
+		ss_prints(ss, "OTHER ERRORS:\n");
+	}
+
+	for (i = tommy_list_head(&list); i != 0; ) {
+		struct other_error* other = i->data;
+		tommy_node* i_next = i->next;
+
+		ss_prints(ss, wide ? "  - " : "- ");
+		if (other->message->type == MESSAGE_TYPE_HARDWARE)
+			ss_prints(ss, wide ? "[HARDWARE FAILURE] " : "[HW FAIL] ");
+		ss_printf(ss, "%s (", other->message->msg);
+		for (tommy_node* k = tommy_list_head(&other->cmd_list); k != 0; k = k->next) {
+			sn_t* sn = k->data;
+			if (k != tommy_list_head(&other->cmd_list))
+				ss_prints(ss, ", ");
+			ss_prints(ss, sn->str);
+		}
+		ss_prints(ss, ")\n");
+
+		sl_free(&other->cmd_list);
+		free(other);
+
+		i = i_next;
+	}
+
+	ss_prints(ss, "\n");
+}
+
 struct disk_spacing {
 	int tab_len;
 	int name_len;
@@ -1051,6 +1167,7 @@ static void print_smart_changes_narrow(struct snapraid_state* state, ss_t* ss, t
 /* report */
 
 static void report_wide_locked(struct snapraid_state* state, ss_t* ss,
+	tommy_node* group_first,
 	struct snapraid_task* latest_report,
 	struct snapraid_task* latest_start,
 	struct snapraid_task* latest_fix,
@@ -1167,6 +1284,8 @@ static void report_wide_locked(struct snapraid_state* state, ss_t* ss,
 		ss_prints(ss, "\n");
 	}
 
+	print_other_errors(ss, 1, group_first);
+
 	if (diff_stat) {
 		print_line_separator(ss);
 		ss_prints(ss, "DIFFERENCES:\n\n");
@@ -1191,6 +1310,7 @@ static void report_wide_locked(struct snapraid_state* state, ss_t* ss,
 }
 
 void report_narrow_locked(struct snapraid_state* state, ss_t* ss,
+	tommy_node* group_first,
 	struct snapraid_task* latest_report,
 	struct snapraid_task* latest_start,
 	struct snapraid_task* latest_fix,
@@ -1273,6 +1393,8 @@ void report_narrow_locked(struct snapraid_state* state, ss_t* ss,
 		ss_prints(ss, "\n");
 	}
 
+	print_other_errors(ss, 0, group_first);
+
 	if (diff_stat) {
 		ss_prints(ss, "DIFFERENCES:\n");
 		ss_printf(ss, "- equal:    %10" PRId64 "\n", diff_stat->diff_equal);
@@ -1294,6 +1416,7 @@ void report_narrow_locked(struct snapraid_state* state, ss_t* ss,
 }
 
 void report_locked(struct snapraid_state* state, ss_t* ss,
+	tommy_node* group_first,
 	struct snapraid_task* latest_report,
 	struct snapraid_task* latest_start,
 	struct snapraid_task* latest_fix,
@@ -1318,8 +1441,8 @@ void report_locked(struct snapraid_state* state, ss_t* ss,
 		is_mail = 0;
 
 	if (is_mail)
-		report_wide_locked(state, ss, latest_report, latest_start, latest_fix, latest_sync, latest_scrub, diff_stat, fix_stat);
+		report_wide_locked(state, ss, group_first, latest_report, latest_start, latest_fix, latest_sync, latest_scrub, diff_stat, fix_stat);
 	else
-		report_narrow_locked(state, ss, latest_report, latest_start, latest_fix, latest_sync, latest_scrub, diff_stat, fix_stat);
+		report_narrow_locked(state, ss, group_first, latest_report, latest_start, latest_fix, latest_sync, latest_scrub, diff_stat, fix_stat);
 }
 

@@ -11,6 +11,14 @@ SnapRAID-Daemon HISTORY
    filesystem at a disk path changed since the last sync, as when the
    disk is not mounted and the path falls on the filesystem underneath,
    or when the disk was replaced.
+ * Fix notifications raised to WARNING without showing the reason, when
+   the warning came from tasks without their own report section, like
+   'up', 'probe' and 'down' reporting disks that share the same physical
+   device. Reports now list these messages in an "OTHER ERRORS" section,
+   merging the identical ones emitted by different tasks.
+ * Show in the WebUI the tasks completed with non-fatal errors or
+   warnings with a "warning" badge instead of "success", and report the
+   number of errors in the task end line of the log.
 
 2.2 2026/11
 ===========

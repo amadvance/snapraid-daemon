@@ -75,6 +75,10 @@ const statusBadge = (task) => {
     }
 
     if (task.status === 'terminated') {
+        // a zero exit code doesn't exclude non-fatal errors and warnings, like disks sharing the same physical device
+        if ((task.messages || []).some(m => m.level === 'error' || m.level === 'fatal')) {
+            return badge('warning', 'yellow');
+        }
         return badge('success', 'green');
     }
 

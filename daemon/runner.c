@@ -400,6 +400,7 @@ static int runner_report_locked(struct snapraid_state* state)
 	ss_t ss;
 	int failure_code = 0;
 	int success_code = 0;
+	tommy_node* group_first = 0;
 
 	/* find the latest sync and scrub tasks from history */
 	tommy_node* i = tommy_list_tail(&state->runner.history_list);
@@ -409,6 +410,9 @@ static int runner_report_locked(struct snapraid_state* state)
 		/* they should have the same queue time */
 		if (!task_same_group(task, report_task))
 			break;
+
+		/* the history is scanned backwards, so the last one visited is the first of the group */
+		group_first = i;
 
 		/* keep track of the most critical level */
 		report_level = level_mix(report_level, task_level(task));
@@ -481,7 +485,7 @@ static int runner_report_locked(struct snapraid_state* state)
 	if (fix_task != 0)
 		fix_stat = &state->array.fix_current;
 
-	report_locked(state, &ss, report_task, start_task, fix_task, sync_task, scrub_task, diff_stat, fix_stat);
+	report_locked(state, &ss, group_first, report_task, start_task, fix_task, sync_task, scrub_task, diff_stat, fix_stat);
 
 	/*
 	 * Check if any critical SMART attributes or error counters degraded since queue_time.
@@ -1245,6 +1249,23 @@ static void log_write_escaped(ZFILE* f, const char* str)
 	}
 }
 
+/**
+ * Count the fatal and error messages of a task, including the ones omitted over the memory limit.
+ */
+static unsigned task_error_count_locked(struct snapraid_task* task)
+{
+	unsigned count = task->message_omit_error;
+
+	for (tommy_node* i = tommy_list_head(&task->message_list); i; i = i->next) {
+		struct snapraid_message* message = i->data;
+
+		if (message->level == MESSAGE_LEVEL_FATAL || message->level == MESSAGE_LEVEL_ERROR)
+			++count;
+	}
+
+	return count;
+}
+
 static int runner_go_locked_yield(struct snapraid_state* state)
 {
 	char msg[MSG_MAX];
@@ -1442,6 +1463,21 @@ static int runner_go_locked_yield(struct snapraid_state* state)
 		/* wait for the child process to terminate */
 		pid_ret = os_wait(pid, &status, &task->pid);
 
+		/*
+		 * Report the error messages in the task end line, as an exit code of 0
+		 * doesn't exclude non-fatal errors and warnings, like disks sharing
+		 * the same physical device. The lock is required because other threads
+		 * can add messages to the task, like a stop request.
+		 */
+		char errors[64];
+		state_lock();
+		unsigned error_count = task_error_count_locked(task);
+		state_unlock();
+		if (error_count != 0)
+			snprintf(errors, sizeof(errors), " with %u error%s", error_count, error_count == 1 ? "" : "s");
+		else
+			errors[0] = 0;
+
 		if (pid_ret == -1) {
 			log_task(LVL_INFO, "task %d end %s (pid %" PRIu64 ") failed wait, errno=%s(%d)", number, command_name(cmd), os_pid(pid), strerror(errno), errno);
 			snprintf(exit_neg_msg, sizeof(exit_neg_msg), "The task %s failed to wait, errno=%s(%d)", command_name(cmd), strerror(errno), errno);
@@ -1450,9 +1486,9 @@ static int runner_go_locked_yield(struct snapraid_state* state)
 				int exit_code = WEXITSTATUS(status);
 
 				if (exit_code == 0) {
-					log_task(LVL_INFO, "task %d end %s (pid %" PRIu64 ")", number, command_name(cmd), os_pid(pid));
+					log_task(LVL_INFO, "task %d end %s (pid %" PRIu64 ")%s", number, command_name(cmd), os_pid(pid), errors);
 				} else {
-					log_task(LVL_INFO, "task %d end %s (pid %" PRIu64 ") exit code %d", number, command_name(cmd), os_pid(pid), exit_code);
+					log_task(LVL_INFO, "task %d end %s (pid %" PRIu64 ") exit code %d%s", number, command_name(cmd), os_pid(pid), exit_code, errors);
 				}
 
 				success = task_exit_success(cmd, exit_code);
