@@ -1,8 +1,48 @@
 SnapRAID Daemon TODO
 ====================
 
-Future Releases
-===============
+3.x Releases
+============
+
+- Handle unavailable disks during startup probing (issue #82).
+  - Report PENDING instead of ERROR when disks are not yet accessible,
+    such as late-mounted filesystems or locked BitLocker volumes.
+  - Automatically resolve the pending status when subsequent periodic
+    probes succeed.
+  - Distinguish unavailable disks from genuine disk or hardware errors.
+  - Avoid false error notifications and failed task entries during
+    system startup.
+
+- Integrate mergerfs management into the SnapRAID Daemon Web UI (3.0).
+  - Support creating, modifying, and deleting multiple mergerfs pools.
+  - Detect and import existing mergerfs pools.
+  - Allow selecting SnapRAID data disks or arbitrary directories as pool
+    branches.
+  - Support adding, removing, and reordering branches, including their
+    RW, RO, and NC access modes.
+  - Allow configuring mergerfs policies (create, search, and action),
+    minimum free space, caching, and other relevant options.
+  - Use native mergerfs configuration files for persistent configuration,
+    preserving any additional user-defined options.
+  - Manage /etc/fstab entries for automatic mounting at system startup.
+  - Support mounting, unmounting, and remounting pools directly from
+    the Web UI.
+  - Apply configuration changes at runtime through xattr where possible,
+    always saving the persistent configuration first.
+  - Display pool capacity, used and free space, mount status, and
+    individual branch statistics.
+  - Cross-reference pool branches with SnapRAID data disks, highlighting
+    unprotected branches and accidentally included parity disks.
+  - Verify that underlying filesystems are properly mounted before
+    mounting pools to prevent accidental writes to the root filesystem.
+  - Validate configuration changes and handle failures safely, using
+    atomic configuration file updates and preserving the previous
+    configuration.
+  - Ensure that mergerfs pools remain fully functional independently
+    of the daemon, even if it is stopped or uninstalled.
+  - Keep mergerfs support optional, without introducing mandatory
+    dependencies or requiring changes to the SnapRAID core.
+  - Support Linux distributions with and without systemd.
 
 - Add a dedicated "Duplicates" (dup) panel in the Web UI.
   - Execute "snapraid dup" through the existing task runner and REST API.
@@ -34,6 +74,15 @@ Future Releases
 
   Propagate the background flag from the automated maintenance scheduler
   through the task structure to os_spawn(). Log failures to set priorities.
+
+- Support per-schedule scrub parameters (issue #91).
+  - Allow comma-separated values in scrub_percentage and scrub_older_than,
+    independently mapped to maintenance_schedule entries by index modulo
+    list length, preserving backward compatibility without any state.
+  - Use the first value for manually triggered maintenance.
+
+Future Releases
+===============
 
 - Add maintenance_schedule_bandwidth configuration option (default: 0).
   When set, limit the I/O bandwidth of SnapRAID processes started by
