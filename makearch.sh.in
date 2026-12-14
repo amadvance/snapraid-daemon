@@ -45,6 +45,9 @@ echo "Installing into temporary package root..."
 mkdir -p "../${PKG_ROOT}/usr"
 make install DESTDIR="../${PKG_ROOT}"
 
+# Compress man pages as distributions expect, -n for reproducible output
+find "../${PKG_ROOT}/usr/share/man" -type f -exec gzip -9n {} +
+
 # Add example config and docs
 mkdir -p "../${PKG_ROOT}/usr/share/doc/@PACKAGE@"
 cp snapraidd.conf.example snapraidd.yaml AUTHORS HISTORY README "../${PKG_ROOT}/usr/share/doc/@PACKAGE@/"

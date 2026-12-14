@@ -53,7 +53,8 @@ fi
 cp "pkg/$SPEC_FILE" "$RPMBUILD_DIR/SPECS/"
 
 echo "Building RPMs using rpmbuild -ba..."
-rpmbuild -ba --nodeps --nocheck "$RPMBUILD_DIR/SPECS/$SPEC_FILE"
+# Force the standard man path, as the rpm macros of the build host (Slackware) use /usr/man
+rpmbuild -ba --nodeps --nocheck --define "_mandir /usr/share/man" "$RPMBUILD_DIR/SPECS/$SPEC_FILE"
 
 cp $RPMBUILD_DIR/RPMS/*/@PACKAGE@-${VERSION}*.rpm .
 
