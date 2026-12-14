@@ -554,7 +554,6 @@ struct snapraid_array {
 #define AUTH_NB_BLOCKS 65536 /**< Argon2id memory size parameter (64 MiB in 1 KiB blocks) */
 #define AUTH_NB_PASSES 3 /**< Argon2id iterations parameter */
 #define AUTH_NB_LANES 1 /**< Argon2id lanes (parallelism) parameter */
-#define AUTH_DELAY_SECONDS 1 /**< Global pre-Argon2 authentication attempt interval */
 
 struct snapraid_run {
 	int hour; /**< Hour for scheduled maintenance */
@@ -746,6 +745,14 @@ struct snapraid_state {
 	int parser_previous_was_association; /**< If the previous entry was an association */
 	int parser_has_end; /**< If the daemon:end record was read */
 
+	/**
+	 * Serializes uncached REST credential verifications.
+	 *
+	 * Held for the whole Argon2 verification, so it must never be acquired
+	 * while holding state_lock. Hierarchy: rest_auth_lock -> state_lock -> log_lock.
+	 */
+	thread_mutex_t rest_auth_lock;
+
 	/**< Data protected by the state lock */
 	thread_mutex_t state_lock; /**< Protection for the following data */
 	tommy_list device_catalog; /**< Catalog of all physical devices */
@@ -756,7 +763,6 @@ struct snapraid_state {
 	struct mg_context* rest_context; /**< The context of the rest support */
 	struct mg_callbacks rest_callbacks; /**< CivetWeb callbacks */
 	char rest_auth_cache[CONFIG_MAX]; /**< Cached Authorization header payload */
-	uint64_t rest_latest_auth; /**< Monotonic time in seconds of the latest authentication */
 	struct snapraid_runner runner; /**< Task runner system */
 	struct snapraid_scheduler scheduler; /**< Maintenance scheduler */
 	struct snapraid_array array; /**< Global array metadata */

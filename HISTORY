@@ -19,6 +19,11 @@ SnapRAID-Daemon HISTORY
  * Show in the WebUI the tasks completed with non-fatal errors or
    warnings with a "warning" badge instead of "success", and report the
    number of errors in the task end line of the log.
+ * Fix the WebUI page failing to load after entering the credentials
+   at the login prompt, as seen on mobile browsers that resend several
+   requests at once with the new credentials. Credential verifications
+   are now serialized, and concurrent requests wait for their turn
+   instead of being rejected with HTTP 429.
 
 2.2 2026/11
 ===========

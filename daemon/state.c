@@ -18,6 +18,7 @@ struct snapraid_state* state_init(void)
 	thread_mutex_init(&state->state_lock);
 	thread_mutex_init(&state->log_lock);
 	thread_rwlock_init(&state->web_lock);
+	thread_mutex_init(&state->rest_auth_lock);
 	tommy_list_init(&state->device_catalog);
 	diff_cleanup(&state->array.diff_parse, 0);
 	diff_cleanup(&state->array.diff_current, 0);
@@ -62,6 +63,7 @@ void state_done(struct snapraid_state* state)
 	thread_mutex_destroy(&state->state_lock);
 	thread_mutex_destroy(&state->log_lock);
 	thread_rwlock_destroy(&state->web_lock);
+	thread_mutex_destroy(&state->rest_auth_lock);
 
 	memset(&STATE, 0, sizeof(STATE)); /* clear to have leaks reported */
 }

@@ -57,7 +57,7 @@ The daemon maintains a centralized `struct snapraid_state` protected by thread s
 - **Condition Variables** (`thread_cond_t`) are used by the runner and scheduler threads for efficient waiting and signaling.
 
 #### Lock Management Strategy
-- **Lock Hierarchy**: To prevent deadlocks, mutex acquisition follows a strict single-direction hierarchy: `state_lock` -> `log_lock` and `web_lock` -> `log_lock`. Code holding `state_lock` or `web_lock` may acquire `log_lock` (e.g. for logging or updating settings), but code holding `log_lock` must **never** acquire `state_lock` or `web_lock`. `state_lock` and `web_lock` remain independent.
+- **Lock Hierarchy**: To prevent deadlocks, mutex acquisition follows a strict single-direction hierarchy: `state_lock` -> `log_lock` and `web_lock` -> `log_lock`. Code holding `state_lock` or `web_lock` may acquire `log_lock` (e.g. for logging or updating settings), but code holding `log_lock` must **never** acquire `state_lock` or `web_lock`. `state_lock` and `web_lock` remain independent. The `rest_auth_lock` mutex, held during REST credential verification, sits above them: `rest_auth_lock` -> `state_lock` -> `log_lock`.
 - **State Lock Yielding**: To ensure high responsiveness of the REST API, the `state_lock` must not be held during slow operations like disk I/O, config file reloading, executing subprocesses, or network communication.
 - **Function Naming Conventions**:
   - `_locked`: Function must be called while holding `state_lock`, and holds it continuously throughout execution without releasing it.

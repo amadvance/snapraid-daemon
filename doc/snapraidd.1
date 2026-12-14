@@ -2023,15 +2023,18 @@ may remain paused until external recovery is performed.
 The REST API uses JSMN in strict mode, which does not fully validate
 the JSON grammar. Some malformed JSON inputs, such as trailing commas
 or repeated colons, may therefore be accepted and processed normally.
-.SS Global Authentication Rate Limiting Can Starve New Clients 
-REST authentication globally rate\-limits uncached attempts to bound Argon2
-CPU and memory usage. A continuous stream of uncached attempts can therefore
-consume every authentication slot and cause other uncached clients to receive
-HTTP 429 indefinitely.
+.SS Global Authentication Serialization Can Block the Web Server 
+REST authentication verifies uncached credentials one at a time to bound
+Argon2 CPU and memory usage, and requests arriving meanwhile wait for their
+turn. A continuous stream of uncached attempts can therefore keep every web
+server thread waiting, making the REST API and the WebUI unresponsive to all
+clients, including the already authenticated ones, until the stream stops.
 .PP
-Cached credentials bypass the limit. This is an intentional tradeoff: per\-client
-limits do not protect against distributed sources, while removing the global
-limit could allow concurrent Argon2 operations to exhaust system resources.
+This is an intentional tradeoff: per\-client limits do not protect against
+distributed sources, verifying in parallel could allow concurrent Argon2
+operations to exhaust system resources, and rejecting the waiting requests
+would break legitimate logins, as browsers send several requests at once
+with the new credentials.
 .SS Configuration File ACLs Are Not Preserved 
 Configuration updates made through the REST API rewrite the daemon
 configuration using a temporary file followed by file replacement.

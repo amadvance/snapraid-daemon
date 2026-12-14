@@ -599,24 +599,6 @@ static void send_unauthorized(struct mg_connection* conn)
 	ss_done(&s);
 }
 
-static void send_too_many_requests(struct mg_connection* conn)
-{
-	ss_t s;
-	ss_init(&s, HTTP_HEADERS_MAX);
-
-	ss_prints(&s, "HTTP/1.1 429 Too Many Requests\r\n");
-	send_headers(conn, &s);
-	ss_printf(&s, "Retry-After: %d\r\n", AUTH_DELAY_SECONDS);
-	ss_prints(&s, "Content-Type: text/plain; charset=utf-8\r\n");
-	ss_prints(&s, "Content-Length: 0\r\n");
-	ss_prints(&s, "Connection: close\r\n");
-	ss_prints(&s, "\r\n");
-
-	mg_write(conn, ss_ptr(&s), ss_len(&s));
-
-	ss_done(&s);
-}
-
 static int send_text_answer(struct mg_connection* conn, int status, ss_t* body)
 {
 	ss_t s;
@@ -3187,44 +3169,48 @@ static int auth_handler_callback(struct mg_connection* conn, void* cbdata)
 
 	if (auth_hdr == 0) {
 		log_msg(LVL_DEBUG, "authentication info: missing Authorization header from IP %s", remote_addr);
-		goto bail;
+		send_unauthorized(conn);
+		return 0;
 	}
 	if (b64_payload == 0) {
 		log_msg(LVL_WARNING, "authentication failed (invalid authorization scheme) from IP %s", remote_addr);
-		goto bail;
+		send_unauthorized(conn);
+		return 0;
 	}
 
 	/* keep the original credential unchanged to detect reloads during verification */
 	sncpy(net_auth_credential_parse, sizeof(net_auth_credential_parse), net_auth_credential);
 
-	uint64_t now = os_tick_sec();
-	int too_fast = 0;
-
 	/*
-	 * This is deliberately a global pre-verification limit, rather than per IP.
+	 * Serialize uncached verifications globally, rather than per IP.
 	 *
 	 * Credential verification uses Argon2id with 64 MiB of memory, so allowing
-	 * one expensive attempt per source would let many remote sources exhaust
-	 * daemon CPU and memory. The global limit bounds this work to one uncached
-	 * verification per AUTH_DELAY_SECONDS for the whole daemon.
+	 * concurrent attempts would let many remote sources exhaust daemon CPU and
+	 * memory. The global lock bounds this work to one verification at a time.
 	 *
-	 * Consequently, a burst of uncached authentication attempts can temporarily
-	 * reject other new clients. Previously accepted Authorization headers bypass
-	 * this limiter through rest_auth_cache.
+	 * Requests arriving during a verification wait for it instead of being
+	 * rejected, because after a login prompt browsers resend several pending
+	 * requests at once with the same new credentials. Rejecting them would fail
+	 * the page load even if the credentials are correct. After waiting, they
+	 * find the credentials in rest_auth_cache if the verification succeeded.
+	 *
+	 * Consequently, a stream of uncached authentication attempts keeps the
+	 * CivetWeb threads busy waiting, making the web server unresponsive to all
+	 * clients until it stops. This is accepted, as the alternative of rejecting
+	 * waiting requests breaks legitimate logins.
 	 */
+	thread_mutex_lock(&state->rest_auth_lock);
+
 	state_lock();
-	if (state->rest_latest_auth != 0 && now - state->rest_latest_auth < AUTH_DELAY_SECONDS) {
-		too_fast = 1;
-	} else {
-		state->rest_latest_auth = now;
+	if (state->rest_auth_cache[0] != 0 && strcmp(state->rest_auth_cache, b64_payload) == 0) {
+		/* the same credentials were verified by the request we waited for */
+		state_unlock();
+		thread_mutex_unlock(&state->rest_auth_lock);
+		return 1;
 	}
 	state_unlock();
 
-	if (too_fast) {
-		log_msg(LVL_WARNING, "authentication failed (rate limit exceeded) from IP %s", remote_addr);
-		send_too_many_requests(conn);
-		return 0;
-	}
+	/* from now on, every exit must release rest_auth_lock */
 
 	size_t b64_len = strlen(b64_payload);
 	size_t decoded_max = b64_len + 1;
@@ -3373,6 +3359,9 @@ static int auth_handler_callback(struct mg_connection* conn, void* cbdata)
 		goto bail;
 	}
 
+	/* release only after updating the cache, so waiting requests can find it */
+	thread_mutex_unlock(&state->rest_auth_lock);
+
 	/* clean up sensitive buffers */
 	crypto_wipe(decoded, decoded_len);
 	free(decoded);
@@ -3380,6 +3369,8 @@ static int auth_handler_callback(struct mg_connection* conn, void* cbdata)
 	return 1;
 
 bail:
+	thread_mutex_unlock(&state->rest_auth_lock);
+
 	if (decoded != 0) {
 		crypto_wipe(decoded, decoded_len);
 		free(decoded);
